@@ -1,5 +1,5 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { Role } from './role.enum';
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Role } from './role.entity';
 
 @Entity('users')
 export class User {
@@ -15,6 +15,7 @@ export class User {
   @Column({ name: 'password_hash', select: false })
   passwordHash: string;
 
-  @Column({ type: 'enum', enum: Role, default: Role.STUDENT })
+  @ManyToOne(() => Role, { eager: true, nullable: false })
+  @JoinColumn({ name: 'role_id' })
   role: Role;
 }
