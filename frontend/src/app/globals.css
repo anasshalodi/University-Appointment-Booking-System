@@ -34,3 +34,22 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .toast { display: flex; gap: .75rem; align-items: center; padding: .6rem .9rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--brand); max-width: 340px; }
 .toast-error { border-inline-start-color: var(--danger); }
 .toast button { margin-inline-start: auto; background: none; border: 0; color: var(--muted); font-size: 1.1rem; cursor: pointer; }
+h2 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chip { padding: .45rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.chip-on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.confirm { margin-top: 1.5rem; max-width: none; }
+
+/* ---- Part 3: appointments ---- */
+:root { --warn: #8a5a00; --warn-bg: #fdf3dc; }
+@media (prefers-color-scheme: dark) { :root { --warn: #e3b341; --warn-bg: #2b2210; } }
+.nav { display: flex; gap: 1rem; margin-inline-start: 1rem; }
+.nav a { color: var(--ink); text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+.row-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
+.badge { padding: .15rem .55rem; border-radius: 999px; font-size: .8rem; font-weight: 600; border: 1px solid var(--line); }
+.badge-pending { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+.badge-accepted { color: var(--brand-ink); background: var(--brand); border-color: transparent; }
+.badge-rejected, .badge-cancelled { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+.btn-danger { margin: 0; background: var(--danger); color: var(--surface); }
