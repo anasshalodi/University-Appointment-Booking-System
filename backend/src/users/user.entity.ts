@@ -15,6 +15,9 @@ export class User {
   @Column({ name: 'password_hash', select: false })
   passwordHash: string;
 
+  @Column({ name: 'is_active', default: true })
+  isActive: boolean;
+
   @ManyToOne(() => Role, { eager: true, nullable: false })
   @JoinColumn({ name: 'role_id' })
   role: Role;

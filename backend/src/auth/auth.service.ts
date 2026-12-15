@@ -1,9 +1,9 @@
-import { ConflictException, Injectable, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
-import { Role, RoleNames } from '../users/role.entity';
+import { UsersService } from '../users/users.service';
 import { User } from '../users/user.entity';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -12,25 +12,12 @@ import { RegisterDto } from './dto/register.dto';
 export class AuthService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
-    @InjectRepository(Role) private readonly roles: Repository<Role>,
+    private readonly accounts: UsersService,
     private readonly jwt: JwtService,
   ) {}
 
   async register(dto: RegisterDto) {
-    const email = dto.email.trim().toLowerCase();
-    if (await this.users.exist({ where: { email } })) {
-      throw new ConflictException('An account with this email already exists');
-    }
-    const studentRole = await this.roles.findOneBy({ name: RoleNames.STUDENT });
-    if (!studentRole) throw new InternalServerErrorException('Default roles have not been initialized');
-
-    const user = this.users.create({
-      fullName: dto.fullName.trim(),
-      email,
-      passwordHash: await bcrypt.hash(dto.password, 10),
-      role: studentRole,
-    });
-    return this.issueToken(await this.users.save(user));
+    return this.issueToken(await this.accounts.registerStudent(dto));
   }
 
   async login(dto: LoginDto) {
@@ -41,7 +28,7 @@ export class AuthService {
       .where('LOWER(user.email) = LOWER(:email)', { email: dto.email.trim() })
       .getOne();
 
-    if (!user || !(await bcrypt.compare(dto.password, user.passwordHash))) {
+    if (!user || !user.isActive || !(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
