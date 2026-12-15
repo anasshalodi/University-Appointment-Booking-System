@@ -20,8 +20,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: { sub: number; email: string }) {
-    const user = await this.users.findOne({ where: { id: payload.sub }, relations: { role: true } });
-    if (!user) throw new UnauthorizedException('Account no longer exists');
+    if (!Number.isSafeInteger(payload.sub) || payload.sub <= 0) throw new UnauthorizedException();
+    const user = await this.users.findOneBy({ id: payload.sub, isActive: true });
+    if (!user) throw new UnauthorizedException('Account is inactive or no longer exists');
 
     return {
       id: user.id,
