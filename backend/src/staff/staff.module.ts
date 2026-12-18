@@ -1,0 +1,17 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { RolesGuard } from '../auth/roles.guard';
+import { User } from '../users/user.entity';
+import { StaffProfile } from './staff-profile.entity';
+import { WorkingHour } from './working-hour.entity';
+import { UnavailablePeriod } from './unavailable-period.entity';
+import { StaffController, AdminStaffController } from './staff.controller';
+import { StaffService } from './staff.service';
+import { ScheduleService } from './schedule.service';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([User, StaffProfile, WorkingHour, UnavailablePeriod])],
+  controllers: [StaffController, AdminStaffController],
+  providers: [StaffService, ScheduleService, RolesGuard],
+})
+export class StaffModule {}
