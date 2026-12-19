@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthenticatedUser, CurrentUser } from './current-user.decorator';
 import { AuthService } from './auth.service';
@@ -15,6 +15,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @HttpCode(HttpStatus.OK) // logging in creates nothing, so 200 rather than the default 201
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
   }
