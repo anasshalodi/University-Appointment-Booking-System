@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DateTime } from 'luxon';
-import { LessThan, MoreThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Repository } from 'typeorm';
+import { Appointment, AppointmentStatus } from '../appointments/appointment.entity';
 import { StaffProfile } from './staff-profile.entity';
 import { StaffService } from './staff.service';
 import { PeriodDto, WorkingHourDto } from './staff.dto';
@@ -17,6 +18,7 @@ export class ScheduleService {
     private staff: StaffService,
     @InjectRepository(WorkingHour) private hours: Repository<WorkingHour>,
     @InjectRepository(UnavailablePeriod) private periods: Repository<UnavailablePeriod>,
+    @InjectRepository(Appointment) private appointments: Repository<Appointment>,
   ) {}
 
   async schedule(staff_id: number) {
@@ -86,6 +88,13 @@ export class ScheduleService {
     const blocked = await this.periods.findBy({
       staff_id, start_datetime: LessThan(limit.toJSDate()), end_datetime: MoreThan(first.toJSDate()),
     });
+    // Pending and Accepted appointments block availability; Rejected and Cancelled ones do not.
+    const booked = await this.appointments.findBy({
+      staff_id,
+      status: In([AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED]),
+      start_datetime: LessThan(limit.toJSDate()),
+      end_datetime: MoreThan(first.toJSDate()),
+    });
     const slots: { start_datetime: string; end_datetime: string }[] = [];
     for (let day = first; day < limit; day = day.plus({ days: 1 })) {
       for (const hour of hours) {
@@ -95,7 +104,8 @@ export class ScheduleService {
         let start = clock(hour.start_time);
         while (start.plus({ minutes: slotMinutes }) <= closing) {
           const end = start.plus({ minutes: slotMinutes });
-          const busy = blocked.some(p => p.start_datetime < end.toJSDate() && p.end_datetime > start.toJSDate());
+          const busy = blocked.some(p => p.start_datetime < end.toJSDate() && p.end_datetime > start.toJSDate())
+            || booked.some(a => a.start_datetime < end.toJSDate() && a.end_datetime > start.toJSDate());
           if (start > now && !busy) {
             slots.push({ start_datetime: start.toJSDate().toISOString(), end_datetime: end.toJSDate().toISOString() });
           }

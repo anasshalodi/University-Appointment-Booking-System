@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { HealthController } from './health.controller';
 import { UsersModule } from './users/users.module';
 import { StaffModule } from './staff/staff.module';
+import { AppointmentsModule } from './appointments/appointments.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { StaffModule } from './staff/staff.module';
     AuthModule,
     UsersModule,
     StaffModule,
+    AppointmentsModule,
   ],
   controllers: [HealthController],
 })

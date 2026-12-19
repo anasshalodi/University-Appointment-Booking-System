@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, QueryFailedError, Repository } from 'typeorm';
 import { RoleNames } from '../users/role.entity';
 import { User } from '../users/user.entity';
 import { StaffProfile } from './staff-profile.entity';
@@ -62,7 +62,16 @@ export class StaffService {
   }
 
   async remove(staff_id: number) {
-    const result = await this.profiles.delete({ staff_id });
+    let result;
+    try {
+      result = await this.profiles.delete({ staff_id });
+    } catch (error) {
+      // Appointments reference the profile and are kept as history, so the profile cannot be removed.
+      if (error instanceof QueryFailedError && error.driverError.code === '23503') {
+        throw new ConflictException('Staff profile has appointment history and cannot be deleted');
+      }
+      throw error;
+    }
     if (!result.affected) throw new NotFoundException('Staff profile not found');
   }
 }
