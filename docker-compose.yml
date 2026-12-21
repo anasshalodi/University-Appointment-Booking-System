@@ -1,0 +1,42 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: uabs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: uabs_user
+      POSTGRES_PASSWORD: uabs_dev_password
+      POSTGRES_DB: uabs_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uabs_user -d uabs_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: uabs-backend
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: uabs_user
+      DB_PASSWORD: uabs_dev_password
+      DB_NAME: uabs_db
+      JWT_SECRET: uabs_local_dev_secret_change_me
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
