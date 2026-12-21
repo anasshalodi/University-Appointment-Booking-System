@@ -6,10 +6,16 @@ import { HealthController } from './health.controller';
 import { UsersModule } from './users/users.module';
 import { StaffModule } from './staff/staff.module';
 import { AppointmentsModule } from './appointments/appointments.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: '.env',
+    }),
+
+
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -27,7 +33,8 @@ import { AppointmentsModule } from './appointments/appointments.module';
     UsersModule,
     StaffModule,
     AppointmentsModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
 })
-export class AppModule {}
+export class AppModule { }
