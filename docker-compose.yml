@@ -18,5 +18,25 @@ services:
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: uabs-backend
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: uabs_user
+      DB_PASSWORD: uabs_dev_password
+      DB_NAME: uabs_db
+      JWT_SECRET: uabs_local_dev_secret_change_me
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
