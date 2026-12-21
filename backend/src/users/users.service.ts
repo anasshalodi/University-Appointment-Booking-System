@@ -67,7 +67,16 @@ export class UsersService {
 
   async remove(id: number, adminId: number) {
     if (id === adminId) throw new BadRequestException('You cannot delete yourself');
-    const result = await this.users.delete(id);
+    let result;
+    try {
+      result = await this.users.delete(id);
+    } catch (error) {
+      // Appointments keep their student or staff reference, so an account with history cannot be deleted.
+      if (error instanceof QueryFailedError && error.driverError.code === '23503') {
+        throw new ConflictException('User has appointment history; disable the account instead');
+      }
+      throw error;
+    }
     if (!result.affected) throw new NotFoundException('User not found');
   }
 
