@@ -1,5 +1,6 @@
 
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -19,6 +20,8 @@ export class InitialDataSeederService implements OnModuleInit {
 
         @InjectRepository(StaffProfile)
         private readonly staffProfiles: Repository<StaffProfile>,
+
+        private readonly config: ConfigService,
     ) { }
 
     async onModuleInit() {
@@ -33,6 +36,13 @@ export class InitialDataSeederService implements OnModuleInit {
             this.roles.findOneByOrFail({ name: RoleNames.STAFF }),
             this.roles.findOneByOrFail({ name: RoleNames.ADMIN }),
         ]);
+
+        // The test passwords below are public, so they must never exist on a live server. There,
+        // only an administrator is created, with a password that comes from the environment.
+        if (this.config.get<string>('NODE_ENV') === 'production') {
+            await this.seedProductionAdmin(adminRole);
+            return;
+        }
 
         const accounts = [
             {
@@ -92,5 +102,26 @@ export class InitialDataSeederService implements OnModuleInit {
                 }),
             );
         }
+    }
+
+    private async seedProductionAdmin(adminRole: Role) {
+        const email = this.config.get<string>('ADMIN_EMAIL')?.trim().toLowerCase();
+        const password = this.config.get<string>('ADMIN_PASSWORD');
+        if (!email || !password) {
+            new Logger(InitialDataSeederService.name).warn(
+                'ADMIN_EMAIL and ADMIN_PASSWORD are not set, so no administrator was created',
+            );
+            return;
+        }
+        if (password.length < 12) throw new Error('ADMIN_PASSWORD needs at least 12 characters');
+        if (await this.users.existsBy({ email })) return;
+        await this.users.save(
+            this.users.create({
+                fullName: 'System Administrator',
+                email,
+                passwordHash: await bcrypt.hash(password, 10),
+                role: adminRole,
+            }),
+        );
     }
 }
