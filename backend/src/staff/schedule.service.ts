@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DateTime } from 'luxon';
-import { In, LessThan, MoreThan, Repository } from 'typeorm';
+import { EntityManager, In, LessThan, MoreThan, Repository } from 'typeorm';
 import { Appointment, AppointmentStatus } from '../appointments/appointment.entity';
 import { SettingsService } from '../settings/settings.service';
 import { StaffProfile } from './staff-profile.entity';
@@ -35,13 +35,10 @@ export class ScheduleService {
     if (dto.start_time >= dto.end_time) throw new BadRequestException('Invalid working hours');
 
     // Serialize edits for one staff member so simultaneous requests cannot overlap.
-    return this.hours.manager.transaction(async manager => {
-      const profile = await manager.findOne(StaffProfile, {
-        where: { staff_id }, lock: { mode: 'pessimistic_write' },
-      });
-      if (!profile) throw new NotFoundException('Staff profile not found');
+    return this.withLockedSchedule(staff_id, async manager => {
       const hours = manager.getRepository(WorkingHour);
-      if (id !== undefined && !await hours.existsBy({ id, staff_id })) {
+      const existing = id === undefined ? null : await hours.findOneBy({ id, staff_id });
+      if (id !== undefined && !existing) {
         throw new NotFoundException('Working hours not found');
       }
       const conflicts = await hours.findBy({
@@ -51,7 +48,9 @@ export class ScheduleService {
       if (conflicts.some(hour => hour.id !== id)) {
         throw new ConflictException('Working hours overlap');
       }
-      return hours.save(hours.create({ id, staff_id, ...dto }));
+      const replacement = hours.create({ id, staff_id, ...dto });
+      if (existing) await this.ensureAppointmentsStayCovered(manager, existing, replacement);
+      return hours.save(replacement);
     });
   }
 
@@ -68,8 +67,51 @@ export class ScheduleService {
   }
 
   async removeHours(staff_id: number, id: number) {
-    const result = await this.hours.delete({ staff_id, id });
-    if (!result.affected) throw new NotFoundException('Working hours not found');
+    await this.withLockedSchedule(staff_id, async manager => {
+      const hours = manager.getRepository(WorkingHour);
+      const existing = await hours.findOneBy({ staff_id, id });
+      if (!existing) throw new NotFoundException('Working hours not found');
+      await this.ensureAppointmentsStayCovered(manager, existing);
+      await hours.delete({ staff_id, id });
+    });
+  }
+
+  private withLockedSchedule<T>(staff_id: number, work: (manager: EntityManager) => Promise<T>) {
+    return this.hours.manager.transaction(async manager => {
+      const profile = await manager.findOne(StaffProfile, {
+        where: { staff_id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!profile) throw new NotFoundException('Staff profile not found');
+      return work(manager);
+    });
+  }
+
+  private async ensureAppointmentsStayCovered(
+    manager: EntityManager,
+    existing: WorkingHour,
+    replacement?: WorkingHour,
+  ) {
+    const { staff_id } = existing;
+    const remaining = (await manager.findBy(WorkingHour, { staff_id }))
+      .filter(hour => hour.id !== existing.id);
+    if (replacement) remaining.push(replacement);
+
+    // Pending requests also reserve time and may be accepted at any moment.
+    const active = await manager.findBy(Appointment, {
+      staff_id,
+      status: In([AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED]),
+      end_datetime: MoreThan(new Date()),
+    });
+    for (const appointment of active) {
+      const start = DateTime.fromJSDate(appointment.start_datetime, { zone }).setLocale('en');
+      const date = start.toISODate();
+      const fits = (hour: WorkingHour) => hour.day_of_week === start.weekdayLong &&
+        appointment.start_datetime >= DateTime.fromISO(`${date}T${hour.start_time}`, { zone }).toJSDate() &&
+        appointment.end_datetime <= DateTime.fromISO(`${date}T${hour.end_time}`, { zone }).toJSDate();
+      if (fits(existing) && !remaining.some(fits)) {
+        throw new ConflictException('Working hours cannot leave a pending or accepted appointment outside the schedule');
+      }
+    }
   }
 
   async removePeriod(staff_id: number, id: number) {
