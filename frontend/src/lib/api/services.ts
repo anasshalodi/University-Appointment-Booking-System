@@ -11,11 +11,13 @@ import type {
   AppNotification,
   BookAppointmentPayload,
   LoginResponse,
+  Permission,
   RoleRecord,
   Schedule,
   Slot,
   Staff,
   StaffProfilePayload,
+  SystemSettings,
   UnavailablePeriod,
   UnavailablePeriodPayload,
   User,
@@ -82,6 +84,12 @@ export const adminService = {
     request<unknown>(`/admin/staff/${staff_id}`, { method: "PUT", body }),
   removeStaffProfile: (staff_id: number) =>
     request<null>(`/admin/staff/${staff_id}`, { method: "DELETE" }),
+  permissions: () => request<Permission[]>("/admin/permissions"),
+  setPermissions: (roleId: number, permissionIds: number[]) =>
+    request<Permission[]>(`/admin/roles/${roleId}/permissions`, { method: "PUT", body: { permissionIds } }),
+  settings: () => request<SystemSettings>("/admin/settings"),
+  saveSettings: (body: SystemSettings) =>
+    request<SystemSettings>("/admin/settings", { method: "PUT", body }),
 };
 
 // The backend names the key "id"; the API document calls it "notification_id". Accept both.

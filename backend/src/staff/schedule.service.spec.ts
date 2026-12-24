@@ -3,6 +3,7 @@ import { DateTime, Settings } from 'luxon';
 import { Appointment, AppointmentStatus } from '../appointments/appointment.entity';
 import { FakeDatabase } from '../test-helpers/fake-database';
 import { ScheduleService } from './schedule.service';
+import { SettingsService } from '../settings/settings.service';
 import { StaffProfile } from './staff-profile.entity';
 import { StaffService } from './staff.service';
 import { UnavailablePeriod } from './unavailable-period.entity';
@@ -13,7 +14,7 @@ const hebron = (iso: string) => DateTime.fromISO(iso, { zone: 'Asia/Hebron' }).t
 const hebronDate = (iso: string) => new Date(hebron(iso));
 const MONDAY = '2027-01-04';
 
-function setup(now = '2026-12-20T10:00') {
+function setup(now = '2026-12-20T10:00', settings = { slot_minutes: 30, booking_window_days: 30 }) {
   const fixedNow = hebron(now); // computed before overriding the clock
   Settings.now = () => fixedNow;
   const db = new FakeDatabase();
@@ -27,6 +28,7 @@ function setup(now = '2026-12-20T10:00') {
     db.repository<WorkingHour>(WorkingHour),
     db.repository<UnavailablePeriod>(UnavailablePeriod),
     db.repository<Appointment>(Appointment),
+    { get: async () => settings } as unknown as SettingsService,
   );
   return { db, service, staff };
 }

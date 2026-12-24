@@ -53,6 +53,14 @@ function AdminDashboard() {
                 <div><strong>Staff information</strong><div className="muted">Set each staff member&apos;s department and office.</div></div>
                 <Link className="btn btn-quiet" href="/admin/staff">Open</Link>
               </li>
+              <li className="row">
+                <div><strong>Permissions</strong><div className="muted">Turn features on or off for students and staff.</div></div>
+                <Link className="btn btn-quiet" href="/admin/permissions">Open</Link>
+              </li>
+              <li className="row">
+                <div><strong>Settings</strong><div className="muted">Set the appointment length and how far ahead students can book.</div></div>
+                <Link className="btn btn-quiet" href="/admin/settings">Open</Link>
+              </li>
             </ul>
           </>
         )}

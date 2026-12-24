@@ -3,16 +3,19 @@ import { AuthGuard } from '@nestjs/passport';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
+import { PermissionNames } from '../permissions/permission-catalog';
+import { PermissionsGuard, RequirePermission } from '../permissions/permissions.guard';
 import { RoleNames } from '../users/role.entity';
 import { BookAppointmentDto } from './appointment.dto';
 import { AppointmentsService } from './appointments.service';
 
 @Controller('appointments')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, PermissionsGuard)
 export class AppointmentsController {
   constructor(private appointments: AppointmentsService) {}
 
   @Post()
+  @RequirePermission(PermissionNames.BOOK)
   @Roles(RoleNames.STUDENT)
   async book(@CurrentUser() user: AuthenticatedUser, @Body() dto: BookAppointmentDto) {
     const appointment = await this.appointments.book(user, dto);
@@ -38,18 +41,21 @@ export class AppointmentsController {
   }
 
   @Patch(':id/accept')
+  @RequirePermission(PermissionNames.DECIDE)
   @Roles(RoleNames.STAFF)
   accept(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseIntPipe) id: number) {
     return this.appointments.accept(user, id);
   }
 
   @Patch(':id/reject')
+  @RequirePermission(PermissionNames.DECIDE)
   @Roles(RoleNames.STAFF)
   reject(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseIntPipe) id: number) {
     return this.appointments.reject(user, id);
   }
 
   @Patch(':id/cancel')
+  @RequirePermission(PermissionNames.CANCEL)
   @Roles(RoleNames.STUDENT, RoleNames.STAFF)
   cancel(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseIntPipe) id: number) {
     return this.appointments.cancel(user, id);

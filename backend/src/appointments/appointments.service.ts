@@ -12,20 +12,20 @@ import { WorkingHour } from '../staff/working-hour.entity';
 import { RoleNames } from '../users/role.entity';
 import { BookAppointmentDto } from './appointment.dto';
 import { Appointment, AppointmentStatus } from './appointment.entity';
+import { SettingsService } from '../settings/settings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const zone = 'Asia/Hebron';
-const slotMinutes = 30;
 const activeStatuses = [AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED];
 
 @Injectable()
 export class AppointmentsService {
   constructor(
-  private staff: StaffService,
-  private notifications: NotificationsService,
-  @InjectRepository(Appointment) private appointments: Repository<Appointment>,
-) { }
-
+    private staff: StaffService,
+    private notifications: NotificationsService,
+    @InjectRepository(Appointment) private appointments: Repository<Appointment>,
+    private settings: SettingsService,
+  ) {}
 
   async book(student: AuthenticatedUser, dto: BookAppointmentDto) {
     const start = DateTime.fromISO(dto.start_datetime, { zone });
@@ -34,19 +34,25 @@ export class AppointmentsService {
     if (start.toMillis() <= DateTime.now().toMillis()) {
       throw new BadRequestException('Appointments cannot be booked in the past');
     }
+    const { slot_minutes: slotMinutes, booking_window_days } = await this.settings.get();
+    const windowEnd = DateTime.now().setZone(zone).startOf('day').plus({ days: booking_window_days });
+    if (start.toMillis() >= windowEnd.toMillis()) {
+      throw new BadRequestException(`Appointments can be booked at most ${booking_window_days} days ahead`);
+    }
     if (end.diff(start, 'minutes').minutes !== slotMinutes) {
       throw new BadRequestException(`Appointments must last exactly ${slotMinutes} minutes`);
     }
     await this.staff.get(dto.staff_id); // 404 unless this is an active academic staff member
 
-    const appointment = await this.appointments.manager.transaction(async manager => {      // Lock the staff row (the same lock Part 4 uses for schedule edits) and the student row,
+    const appointment = await this.appointments.manager.transaction(async manager => {
+      // Lock the staff row (the same lock Part 4 uses for schedule edits) and the student row,
       // so simultaneous requests for one staff member or one student are checked one at a time.
       await manager.findOne(StaffProfile, {
         where: { staff_id: dto.staff_id }, lock: { mode: 'pessimistic_write' },
       });
       await manager.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [student.id]);
 
-      await this.assertWithinWorkingHours(manager, dto.staff_id, start, end);
+      await this.assertWithinWorkingHours(manager, dto.staff_id, start, end, slotMinutes);
 
       const startDate = start.toJSDate();
       const endDate = end.toJSDate();
@@ -94,13 +100,19 @@ export class AppointmentsService {
   }
 
   requests(staff_id: number) {
-    return this.appointments.find({ where: { staff_id }, order: { start_datetime: 'ASC' } });
+    return this.forStaff({ staff_id });
   }
 
   scheduled(staff_id: number) {
-    return this.appointments.find({
-      where: { staff_id, status: AppointmentStatus.ACCEPTED }, order: { start_datetime: 'ASC' },
+    return this.forStaff({ staff_id, status: AppointmentStatus.ACCEPTED });
+  }
+
+  /** Adds the student's name, and only the name, so staff know who is asking. */
+  private async forStaff(where: { staff_id: number; status?: AppointmentStatus }) {
+    const found = await this.appointments.find({
+      where, relations: { student: true }, order: { start_datetime: 'ASC' },
     });
+    return found.map(({ student, ...appointment }) => ({ ...appointment, student_name: student?.fullName }));
   }
 
   accept(staff: AuthenticatedUser, id: number) {
@@ -188,19 +200,19 @@ export class AppointmentsService {
   }
 
 
-  private async assertWithinWorkingHours(manager: EntityManager, staff_id: number, start: DateTime, end: DateTime) {
+  private async assertWithinWorkingHours(manager: EntityManager, staff_id: number, start: DateTime, end: DateTime, slotMinutes: number) {
     const local = start.setZone(zone);
     const date = local.toISODate();
     const hours = await manager.findBy(WorkingHour, {
       staff_id, day_of_week: local.setLocale('en').toFormat('cccc'),
     });
-    // A slot must fit inside one working period and start on its 30-minute grid, as availability does.
+    // A slot must fit inside one working period and start on its slot grid, as availability does.
     const fits = hours.some(hour => {
       const open = DateTime.fromISO(`${date}T${hour.start_time}`, { zone });
       const close = DateTime.fromISO(`${date}T${hour.end_time}`, { zone });
       const offset = start.diff(open, 'minutes').minutes;
       return start.toMillis() >= open.toMillis() && end.toMillis() <= close.toMillis() && offset % slotMinutes === 0;
     });
-    if (!fits) throw new BadRequestException('The appointment must fall on a 30-minute slot within working hours');
+    if (!fits) throw new BadRequestException(`The appointment must fall on a ${slotMinutes}-minute slot within working hours`);
   }
 }

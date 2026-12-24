@@ -6,6 +6,8 @@ import { HealthController } from './health.controller';
 import { UsersModule } from './users/users.module';
 import { StaffModule } from './staff/staff.module';
 import { AppointmentsModule } from './appointments/appointments.module';
+import { PermissionsModule } from './permissions/permissions.module';
+import { SettingsModule } from './settings/settings.module';
 import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
@@ -34,6 +36,8 @@ import { NotificationsModule } from './notifications/notifications.module';
     StaffModule,
     AppointmentsModule,
     NotificationsModule,
+    PermissionsModule,
+    SettingsModule,
   ],
   controllers: [HealthController],
 })

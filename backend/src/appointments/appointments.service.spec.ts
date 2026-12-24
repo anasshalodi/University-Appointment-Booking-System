@@ -5,6 +5,7 @@ import { DateTime, Settings } from 'luxon';
 import { AuthenticatedUser } from '../auth/current-user.decorator';
 import { FakeDatabase } from '../test-helpers/fake-database';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SettingsService } from '../settings/settings.service';
 import { StaffProfile } from '../staff/staff-profile.entity';
 import { StaffService } from '../staff/staff.service';
 import { UnavailablePeriod } from '../staff/unavailable-period.entity';
@@ -23,7 +24,7 @@ const staffMember = (id: number): AuthenticatedUser => ({ id, fullName: `Staff $
 const hebron = (iso: string) => DateTime.fromISO(iso, { zone: 'Asia/Hebron' }).toMillis();
 const hebronDate = (iso: string) => new Date(hebron(iso));
 
-function setup(now = '2026-12-20T10:00') {
+function setup(now = '2026-12-20T10:00', settings = { slot_minutes: 30, booking_window_days: 30 }) {
   const fixedNow = hebron(now); // computed before overriding the clock
   Settings.now = () => fixedNow;
   const db = new FakeDatabase();
@@ -49,6 +50,7 @@ function setup(now = '2026-12-20T10:00') {
   const notifications = { create: jest.fn(async () => undefined) };
   const service = new AppointmentsService(
     staff as unknown as StaffService, notifications as unknown as NotificationsService, repository,
+    { get: async () => settings } as unknown as SettingsService,
   );
   return { db, service, repository, notifications };
 }
@@ -111,6 +113,19 @@ describe('Booking an appointment', () => {
 
     await expect(service.book(student(10), { staff_id: 2, start_datetime: 'not-a-date', end_datetime: `${MONDAY}T09:30:00` }))
       .rejects.toThrow(new BadRequestException('Expected valid ISO date-times'));
+  });
+
+  it('uses the appointment length from the system settings', async () => {
+    const { service } = setup(undefined, { slot_minutes: 60, booking_window_days: 30 });
+
+    await expect(service.book(student(10), bookingFor(2, '09:00', '09:30'))).rejects.toThrow('exactly 60 minutes');
+    await expect(service.book(student(10), bookingFor(2, '09:00', '10:00'))).resolves.toMatchObject({ status: PENDING });
+  });
+
+  it('rejects a booking beyond the booking window', async () => {
+    const { service } = setup(undefined, { slot_minutes: 30, booking_window_days: 7 });
+
+    await expect(service.book(student(10), bookingFor(2, '09:00', '09:30'))).rejects.toThrow('at most 7 days ahead');
   });
 
   it('rejects a start that is not on the 30-minute grid of the working period', async () => {

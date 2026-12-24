@@ -21,6 +21,8 @@ const LINKS: Record<Role, { href: string; label: string }[]> = {
     { href: "/admin", label: "Dashboard" },
     { href: "/admin/users", label: "Users" },
     { href: "/admin/staff", label: "Staff information" },
+    { href: "/admin/permissions", label: "Permissions" },
+    { href: "/admin/settings", label: "Settings" },
   ],
 };
 
