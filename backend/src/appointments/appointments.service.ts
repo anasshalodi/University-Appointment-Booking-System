@@ -12,6 +12,7 @@ import { WorkingHour } from '../staff/working-hour.entity';
 import { RoleNames } from '../users/role.entity';
 import { BookAppointmentDto } from './appointment.dto';
 import { Appointment, AppointmentStatus } from './appointment.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const zone = 'Asia/Hebron';
 const slotMinutes = 30;
@@ -20,9 +21,11 @@ const activeStatuses = [AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED];
 @Injectable()
 export class AppointmentsService {
   constructor(
-    private staff: StaffService,
-    @InjectRepository(Appointment) private appointments: Repository<Appointment>,
-  ) {}
+  private staff: StaffService,
+  private notifications: NotificationsService,
+  @InjectRepository(Appointment) private appointments: Repository<Appointment>,
+) { }
+
 
   async book(student: AuthenticatedUser, dto: BookAppointmentDto) {
     const start = DateTime.fromISO(dto.start_datetime, { zone });
@@ -36,8 +39,7 @@ export class AppointmentsService {
     }
     await this.staff.get(dto.staff_id); // 404 unless this is an active academic staff member
 
-    return this.appointments.manager.transaction(async manager => {
-      // Lock the staff row (the same lock Part 4 uses for schedule edits) and the student row,
+    const appointment = await this.appointments.manager.transaction(async manager => {      // Lock the staff row (the same lock Part 4 uses for schedule edits) and the student row,
       // so simultaneous requests for one staff member or one student are checked one at a time.
       await manager.findOne(StaffProfile, {
         where: { staff_id: dto.staff_id }, lock: { mode: 'pessimistic_write' },
@@ -69,16 +71,24 @@ export class AppointmentsService {
         throw new ConflictException('You already have an appointment at this time');
       }
 
-      return manager.save(manager.create(Appointment, {
+      const appointment = await manager.save(manager.create(Appointment, {
         student_id: student.id,
         staff_id: dto.staff_id,
         start_datetime: startDate,
         end_datetime: endDate,
         status: AppointmentStatus.PENDING,
       }));
+      return appointment;
     });
-  }
 
+    await this.notifications.create(
+      appointment.staff_id,
+      appointment.appointment_id,
+      'You have a new appointment request.',
+    );
+
+    return appointment;
+  }
   mine(student_id: number) {
     return this.appointments.find({ where: { student_id }, order: { start_datetime: 'ASC' } });
   }
@@ -109,6 +119,7 @@ export class AppointmentsService {
     return this.changeStatus(id, 'staff_id', user.id, [AppointmentStatus.ACCEPTED], AppointmentStatus.CANCELLED);
   }
 
+
   private async changeStatus(
     id: number,
     owner: 'student_id' | 'staff_id',
@@ -116,21 +127,66 @@ export class AppointmentsService {
     allowedFrom: AppointmentStatus[],
     to: AppointmentStatus,
   ) {
-    const appointment = await this.appointments.findOneBy({ appointment_id: id });
-    if (!appointment) throw new NotFoundException('Appointment not found');
-    if (appointment[owner] !== userId) throw new ForbiddenException('You can only manage your own appointments');
+    const appointment = await this.appointments.findOneBy({
+      appointment_id: id,
+    });
+
+    if (!appointment) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    if (appointment[owner] !== userId) {
+      throw new ForbiddenException('You can only manage your own appointments');
+    }
+
     if (!allowedFrom.includes(appointment.status)) {
-      throw new ConflictException(`A ${appointment.status} appointment cannot be changed to ${to}`);
+      throw new ConflictException(
+        `A ${appointment.status} appointment cannot be changed to ${to}`,
+      );
     }
-    // Update only while the status still allows this change, so two simultaneous requests cannot both succeed.
+
     const result = await this.appointments.update(
-      { appointment_id: id, status: In(allowedFrom) }, { status: to },
+      { appointment_id: id, status: In(allowedFrom) },
+      { status: to },
     );
+
     if (!result.affected) {
-      throw new ConflictException('The appointment was changed by another request. Refresh and try again');
+      throw new ConflictException(
+        'The appointment was changed by another request. Refresh and try again',
+      );
     }
-    return this.appointments.findOneByOrFail({ appointment_id: id });
+
+    const updatedAppointment = await this.appointments.findOneByOrFail({
+      appointment_id: id,
+    });
+
+    // Determine who should receive the notification.
+    const recipientId =
+      owner === 'student_id'
+        ? updatedAppointment.staff_id
+        : updatedAppointment.student_id;
+
+    let message: string;
+
+    if (to === AppointmentStatus.ACCEPTED) {
+      message = 'Your appointment request was accepted.';
+    } else if (to === AppointmentStatus.REJECTED) {
+      message = 'Your appointment request was rejected.';
+    } else if (owner === 'student_id') {
+      message = 'A student cancelled an appointment.';
+    } else {
+      message = 'Your appointment was cancelled by the academic staff member.';
+    }
+
+    await this.notifications.create(
+      recipientId,
+      updatedAppointment.appointment_id,
+      message,
+    );
+
+    return updatedAppointment;
   }
+
 
   private async assertWithinWorkingHours(manager: EntityManager, staff_id: number, start: DateTime, end: DateTime) {
     const local = start.setZone(zone);

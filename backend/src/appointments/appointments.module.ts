@@ -5,9 +5,11 @@ import { StaffModule } from '../staff/staff.module';
 import { Appointment } from './appointment.entity';
 import { AppointmentsController } from './appointments.controller';
 import { AppointmentsService } from './appointments.service';
+import { NotificationsModule } from '../notifications/notifications.module';
+
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Appointment]), StaffModule],
+  imports: [TypeOrmModule.forFeature([Appointment]), StaffModule  , NotificationsModule,],
   controllers: [AppointmentsController],
   providers: [AppointmentsService, RolesGuard],
 })

@@ -4,6 +4,7 @@ import {
 import { DateTime, Settings } from 'luxon';
 import { AuthenticatedUser } from '../auth/current-user.decorator';
 import { FakeDatabase } from '../test-helpers/fake-database';
+import { NotificationsService } from '../notifications/notifications.service';
 import { StaffProfile } from '../staff/staff-profile.entity';
 import { StaffService } from '../staff/staff.service';
 import { UnavailablePeriod } from '../staff/unavailable-period.entity';
@@ -45,8 +46,11 @@ function setup(now = '2026-12-20T10:00') {
     }),
   };
   const repository = db.repository<Appointment>(Appointment);
-  const service = new AppointmentsService(staff as unknown as StaffService, repository);
-  return { db, service, repository };
+  const notifications = { create: jest.fn(async () => undefined) };
+  const service = new AppointmentsService(
+    staff as unknown as StaffService, notifications as unknown as NotificationsService, repository,
+  );
+  return { db, service, repository, notifications };
 }
 
 /** Seeds an appointment directly, so a test can start from a known state. */
@@ -313,5 +317,46 @@ describe('Concurrent status changes', () => {
     jest.spyOn(repository, 'update').mockResolvedValueOnce({ affected: 0, raw: [], generatedMaps: [] });
 
     await expect(service.accept(staffMember(2), id)).rejects.toThrow(ConflictException);
+  });
+});
+
+describe('Appointment notifications', () => {
+  it('tells the staff member about a new request', async () => {
+    const { service, notifications } = setup();
+
+    const appointment = await service.book(student(10), bookingFor(2, '09:00', '09:30'));
+
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+    expect(notifications.create).toHaveBeenCalledWith(2, appointment.appointment_id, expect.stringContaining('new appointment request'));
+  });
+
+  it('does not notify anyone when a booking is refused', async () => {
+    const { service, notifications } = setup();
+
+    await expect(service.book(student(10), bookingFor(2, '10:00', '10:30', TUESDAY))).rejects.toThrow(ConflictException);
+
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['accept', PENDING, 'accepted'],
+    ['reject', PENDING, 'rejected'],
+    ['cancel', ACCEPTED, 'cancelled'],
+  ] as const)('tells the student when staff %s an appointment', async (action, status, text) => {
+    const { service, db, notifications } = setup();
+    const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '09:00', status });
+
+    await service[action](staffMember(2), id);
+
+    expect(notifications.create).toHaveBeenCalledWith(10, id, expect.stringContaining(text));
+  });
+
+  it('tells the staff member when a student cancels', async () => {
+    const { service, db, notifications } = setup();
+    const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '09:00', status: ACCEPTED });
+
+    await service.cancel(student(10), id);
+
+    expect(notifications.create).toHaveBeenCalledWith(2, id, expect.stringContaining('student cancelled'));
   });
 });
