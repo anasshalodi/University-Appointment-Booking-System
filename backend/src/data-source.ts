@@ -1,15 +1,16 @@
-
 import 'reflect-metadata';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { parse } from 'dotenv';
 import { DataSource } from 'typeorm';
+import { databaseOptions } from './database.config';
+
+// Used only by the migration commands, which run outside NestJS and so read .env themselves.
+const file = existsSync('.env') ? parse(readFileSync('.env')) : {};
 
 export const AppDataSource = new DataSource({
-  type: 'postgres',
-  host: process.env.DB_HOST || 'localhost',
-  port: Number(process.env.DB_PORT || 5432),
-  username: process.env.DB_USERNAME || 'uabs_user',
-  password: process.env.DB_PASSWORD || 'uabs_dev_password',
-  database: process.env.DB_NAME || 'uabs_db',
-  entities: [__dirname + '/**/*.entity{.ts,.js}'],
-  migrations: [__dirname + '/migrations/*{.ts,.js}'],
+  ...databaseOptions(name => process.env[name] ?? file[name]),
+  entities: [join(__dirname, '**', '*.entity{.ts,.js}')],
+  migrationsRun: false,
   synchronize: false,
 });
