@@ -80,6 +80,18 @@ export interface Account {
   role: RoleRecord;
 }
 
+export interface Permission {
+  id: number;
+  name: string;
+  description: string;
+  roles: { id: number; name: Role; allowed: boolean }[]; // only the roles it can be given to
+}
+
+export interface SystemSettings {
+  slot_minutes: number;
+  booking_window_days: number;
+}
+
 export interface StaffProfilePayload {
   department: string;
   office_location: string;

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DateTime } from 'luxon';
 import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import { Appointment, AppointmentStatus } from '../appointments/appointment.entity';
+import { SettingsService } from '../settings/settings.service';
 import { StaffProfile } from './staff-profile.entity';
 import { StaffService } from './staff.service';
 import { PeriodDto, WorkingHourDto } from './staff.dto';
@@ -10,7 +11,6 @@ import { UnavailablePeriod } from './unavailable-period.entity';
 import { WorkingHour } from './working-hour.entity';
 
 const zone = 'Asia/Hebron';
-const slotMinutes = 30;
 
 @Injectable()
 export class ScheduleService {
@@ -19,6 +19,7 @@ export class ScheduleService {
     @InjectRepository(WorkingHour) private hours: Repository<WorkingHour>,
     @InjectRepository(UnavailablePeriod) private periods: Repository<UnavailablePeriod>,
     @InjectRepository(Appointment) private appointments: Repository<Appointment>,
+    private settings: SettingsService,
   ) {}
 
   async schedule(staff_id: number) {
@@ -83,7 +84,10 @@ export class ScheduleService {
     if (!first.isValid || (date !== undefined && first.toISODate() !== date)) {
       throw new BadRequestException('Expected a valid YYYY-MM-DD date');
     }
-    const limit = first.plus({ days: date ? 1 : 7 });
+    const { slot_minutes: slotMinutes, booking_window_days } = await this.settings.get();
+    const windowEnd = now.startOf('day').plus({ days: booking_window_days });
+    if (first >= windowEnd) return [];
+    const limit = date ? first.plus({ days: 1 }) : windowEnd;
     const hours = await this.hours.find({ where: { staff_id }, order: { start_time: 'ASC' } });
     const blocked = await this.periods.findBy({
       staff_id, start_datetime: LessThan(limit.toJSDate()), end_datetime: MoreThan(first.toJSDate()),

@@ -145,7 +145,7 @@ function Availability() {
       <Header />
       <main className="page">
         <h1>Availability</h1>
-        <p className="muted">Students can book 30-minute slots inside your working hours. All times are campus time.</p>
+        <p className="muted">Students can book slots inside your working hours. All times are campus time.</p>
         {error && <p className="alert" role="alert">{error}</p>}
         {!error && !schedule && <p className="state">Loading your schedule…</p>}
 
