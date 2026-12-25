@@ -178,7 +178,7 @@ function Availability() {
             )}
 
             <h2>Unavailable periods</h2>
-            <p className="muted">Block lectures, breaks and meetings. This doesn&apos;t cancel appointments you already have.</p>
+            <p className="muted">Block lectures, breaks and meetings. Reject or cancel any appointment at that time first.</p>
             <PeriodForm onSaved={load} />
             {periods.length === 0 ? <p className="state">No upcoming unavailable periods.</p> : (
               <ul className="list">

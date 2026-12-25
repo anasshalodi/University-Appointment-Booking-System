@@ -9,6 +9,7 @@ import { StaffService } from './staff.service';
 import { PeriodDto, WorkingHourDto } from './staff.dto';
 import { UnavailablePeriod } from './unavailable-period.entity';
 import { WorkingHour } from './working-hour.entity';
+import { fitsWorkingHours } from './working-time';
 
 const zone = 'Asia/Hebron';
 
@@ -60,10 +61,20 @@ export class ScheduleService {
     const end_datetime = DateTime.fromISO(dto.end_datetime, { zone }).toJSDate();
     if (!(start_datetime < end_datetime)) throw new BadRequestException('Invalid blocked period');
     const data = { start_datetime, end_datetime, reason: dto.reason ?? '' };
-    if (id === undefined) return this.periods.save(this.periods.create({ staff_id, ...data }));
-    const result = await this.periods.update({ id, staff_id }, data);
-    if (!result.affected) throw new NotFoundException('Blocked period not found');
-    return { id, staff_id, ...data };
+
+    return this.withLockedSchedule(staff_id, async manager => {
+      const periods = manager.getRepository(UnavailablePeriod);
+      if (id !== undefined && !await periods.existsBy({ id, staff_id })) {
+        throw new NotFoundException('Blocked period not found');
+      }
+      const active = await this.activeAppointments(manager, staff_id);
+      if (active.some(a => a.start_datetime < end_datetime && a.end_datetime > start_datetime)) {
+        throw new ConflictException('You have a pending or accepted appointment at this time. Reject or cancel it first');
+      }
+      if (id === undefined) return periods.save(periods.create({ staff_id, ...data }));
+      await periods.update({ id, staff_id }, data);
+      return { id, staff_id, ...data };
+    });
   }
 
   async removeHours(staff_id: number, id: number) {
@@ -96,22 +107,20 @@ export class ScheduleService {
       .filter(hour => hour.id !== existing.id);
     if (replacement) remaining.push(replacement);
 
-    // Pending requests also reserve time and may be accepted at any moment.
-    const active = await manager.findBy(Appointment, {
-      staff_id,
-      status: In([AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED]),
-      end_datetime: MoreThan(new Date()),
-    });
-    for (const appointment of active) {
-      const start = DateTime.fromJSDate(appointment.start_datetime, { zone }).setLocale('en');
-      const date = start.toISODate();
-      const fits = (hour: WorkingHour) => hour.day_of_week === start.weekdayLong &&
-        appointment.start_datetime >= DateTime.fromISO(`${date}T${hour.start_time}`, { zone }).toJSDate() &&
-        appointment.end_datetime <= DateTime.fromISO(`${date}T${hour.end_time}`, { zone }).toJSDate();
-      if (fits(existing) && !remaining.some(fits)) {
+    for (const { start_datetime: start, end_datetime: end } of await this.activeAppointments(manager, staff_id)) {
+      if (fitsWorkingHours([existing], start, end) && !fitsWorkingHours(remaining, start, end)) {
         throw new ConflictException('Working hours cannot leave a pending or accepted appointment outside the schedule');
       }
     }
+  }
+
+  // Pending requests also reserve time and may be accepted at any moment.
+  private activeAppointments(manager: EntityManager, staff_id: number) {
+    return manager.findBy(Appointment, {
+      staff_id,
+      status: In([AppointmentStatus.PENDING, AppointmentStatus.ACCEPTED]),
+      end_datetime: MoreThan(DateTime.now().toJSDate()),
+    });
   }
 
   async removePeriod(staff_id: number, id: number) {
