@@ -50,7 +50,9 @@ jobs:
         working-directory: backend
         run: |
           npm ci
+          npm run lint
           npm run test:cov -- --runInBand
+          npm run test:integration
           npm run build
           npm run migration:run
 
@@ -58,6 +60,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          npm run lint
           npm run build
           npm run typecheck
 
@@ -95,3 +98,20 @@ jobs:
           path: ${{ runner.temp }}/uabs-local
           include-hidden-files: true
           if-no-files-found: error
+
+  docker:
+    name: Whole system in Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Log in through the website
+        run: |
+          curl --fail --silent --show-error http://localhost:3001/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"student.test@example.com","password":"Student@12345"}' \
+            | grep -q access_token
+      - if: failure()
+        run: docker compose logs
