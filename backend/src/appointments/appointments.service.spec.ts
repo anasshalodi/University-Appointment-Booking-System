@@ -330,6 +330,7 @@ describe('Concurrent status changes', () => {
     const { service, db, repository } = setup();
     const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '09:00' });
     jest.spyOn(repository, 'update').mockResolvedValueOnce({ affected: 0, raw: [], generatedMaps: [] });
+    jest.spyOn(db, 'getRepository').mockReturnValueOnce(repository);
 
     await expect(service.accept(staffMember(2), id)).rejects.toThrow(ConflictException);
   });
@@ -373,5 +374,34 @@ describe('Appointment notifications', () => {
     await service.cancel(student(10), id);
 
     expect(notifications.create).toHaveBeenCalledWith(2, id, expect.stringContaining('student cancelled'));
+  });
+});
+
+describe('Accepting after the schedule changed', () => {
+  it('refuses when the time is now inside an unavailable period', async () => {
+    const { service, db, notifications } = setup();
+    const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '09:00' });
+    db.seed(UnavailablePeriod, [{ staff_id: 2, start_datetime: hebronDate(`${MONDAY}T09:15`), end_datetime: hebronDate(`${MONDAY}T10:00`) }]);
+
+    await expect(service.accept(staffMember(2), id)).rejects.toThrow(ConflictException);
+
+    expect(db.rows(Appointment)[0].status).toBe(PENDING);
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the time is now outside working hours, but still allows rejecting', async () => {
+    const { service, db } = setup();
+    const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '14:00' });
+
+    await expect(service.accept(staffMember(2), id)).rejects.toThrow('outside your working hours');
+    await expect(service.reject(staffMember(2), id)).resolves.toMatchObject({ status: REJECTED });
+  });
+
+  it("ignores another staff member's unavailable period", async () => {
+    const { service, db } = setup();
+    const id = seedAppointment(db, { student_id: 10, staff_id: 2, time: '09:00' });
+    db.seed(UnavailablePeriod, [{ staff_id: 3, start_datetime: hebronDate(`${MONDAY}T09:00`), end_datetime: hebronDate(`${MONDAY}T10:00`) }]);
+
+    await expect(service.accept(staffMember(2), id)).resolves.toMatchObject({ status: ACCEPTED });
   });
 });

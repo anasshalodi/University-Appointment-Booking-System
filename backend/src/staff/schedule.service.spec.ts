@@ -155,6 +155,83 @@ describe('Unavailable periods', () => {
   });
 });
 
+describe('Schedule changes and existing appointments', () => {
+  const { ACCEPTED, PENDING, REJECTED, CANCELLED } = AppointmentStatus;
+
+  /** Monday 09:00-12:00 working hours with one 10:00-10:30 appointment. */
+  function withAppointment(status: AppointmentStatus, now?: string) {
+    const context = setup(now);
+    context.db.seed(WorkingHour, [{ id: 1, staff_id: 2, ...monday('09:00', '12:00') }]);
+    context.db.seed(Appointment, [{
+      student_id: 10, staff_id: 2, status,
+      start_datetime: hebronDate(`${MONDAY}T10:00`), end_datetime: hebronDate(`${MONDAY}T10:30`),
+    }]);
+    return context;
+  }
+  const period = (start: string, end: string) => ({
+    start_datetime: `${MONDAY}T${start}:00`, end_datetime: `${MONDAY}T${end}:00`, reason: 'Lecture',
+  });
+
+  it.each([PENDING, ACCEPTED])('refuses to delete hours that a %s appointment needs', async status => {
+    const { service, db } = withAppointment(status);
+
+    await expect(service.removeHours(2, 1)).rejects.toThrow(ConflictException);
+    expect(db.rows(WorkingHour)).toHaveLength(1);
+  });
+
+  it.each([
+    ['shortening them', monday('09:00', '10:00')],
+    ['moving them to another day', { ...monday('09:00', '12:00'), day_of_week: 'Tuesday' }],
+  ])('refuses to change those hours by %s', async (_name, dto) => {
+    const { service, db } = withAppointment(ACCEPTED);
+
+    await expect(service.saveHours(2, dto, 1)).rejects.toThrow(ConflictException);
+    expect(db.rows(WorkingHour)[0]).toMatchObject(monday('09:00', '12:00'));
+  });
+
+  it('allows a change that still covers the appointment', async () => {
+    const { service, db } = withAppointment(ACCEPTED);
+
+    await service.saveHours(2, monday('10:00', '11:00'), 1);
+
+    expect(db.rows(WorkingHour)[0]).toMatchObject(monday('10:00', '11:00'));
+  });
+
+  it.each([PENDING, ACCEPTED])('refuses to add or move an unavailable period onto a %s appointment', async status => {
+    const { service, db } = withAppointment(status);
+    await expect(service.savePeriod(2, period('10:15', '11:00'))).rejects.toThrow(ConflictException);
+
+    db.seed(UnavailablePeriod, [{ id: 5, staff_id: 2, start_datetime: hebronDate(`${MONDAY}T11:00`), end_datetime: hebronDate(`${MONDAY}T11:30`) }]);
+    await expect(service.savePeriod(2, period('10:00', '10:30'), 5)).rejects.toThrow(ConflictException);
+    expect(db.rows(UnavailablePeriod)).toEqual([expect.objectContaining({ start_datetime: hebronDate(`${MONDAY}T11:00`) })]);
+  });
+
+  it('allows a period that only touches the appointment', async () => {
+    const { service, db } = withAppointment(ACCEPTED);
+
+    await service.savePeriod(2, period('10:30', '11:00'));
+
+    expect(db.rows(UnavailablePeriod)).toHaveLength(1);
+  });
+
+  it.each([REJECTED, CANCELLED])('does not let a %s appointment block changes', async status => {
+    const { service, db } = withAppointment(status);
+
+    await service.savePeriod(2, period('10:00', '10:30'));
+    await service.removeHours(2, 1);
+
+    expect(db.rows(WorkingHour)).toHaveLength(0);
+  });
+
+  it('does not let a past appointment block changes', async () => {
+    const { service, db } = withAppointment(ACCEPTED, '2027-01-04T11:00');
+
+    await service.removeHours(2, 1);
+
+    expect(db.rows(WorkingHour)).toHaveLength(0);
+  });
+});
+
 describe('Available appointment slots', () => {
   it('generates 30-minute slots for a working period, in UTC', async () => {
     const { service, db } = setup();

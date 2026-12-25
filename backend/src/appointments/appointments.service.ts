@@ -9,6 +9,7 @@ import { StaffProfile } from '../staff/staff-profile.entity';
 import { StaffService } from '../staff/staff.service';
 import { UnavailablePeriod } from '../staff/unavailable-period.entity';
 import { WorkingHour } from '../staff/working-hour.entity';
+import { fitsWorkingHours } from '../staff/working-time';
 import { RoleNames } from '../users/role.entity';
 import { BookAppointmentDto } from './appointment.dto';
 import { Appointment, AppointmentStatus } from './appointment.entity';
@@ -157,10 +158,13 @@ export class AppointmentsService {
       );
     }
 
-    const result = await this.appointments.update(
-      { appointment_id: id, status: In(allowedFrom) },
-      { status: to },
-    );
+    const result = await this.appointments.manager.transaction(async manager => {
+      if (to === AppointmentStatus.ACCEPTED) await this.assertStaffStillAvailable(manager, appointment);
+      return manager.getRepository(Appointment).update(
+        { appointment_id: id, status: In(allowedFrom) },
+        { status: to },
+      );
+    });
 
     if (!result.affected) {
       throw new ConflictException(
@@ -199,6 +203,20 @@ export class AppointmentsService {
     return updatedAppointment;
   }
 
+
+  /** The schedule may have changed since the student asked, so it is checked again on acceptance. */
+  private async assertStaffStillAvailable(manager: EntityManager, appointment: Appointment) {
+    const { staff_id, start_datetime, end_datetime } = appointment;
+    await manager.findOne(StaffProfile, { where: { staff_id }, lock: { mode: 'pessimistic_write' } });
+    if (await manager.existsBy(UnavailablePeriod, {
+      staff_id, start_datetime: LessThan(end_datetime), end_datetime: MoreThan(start_datetime),
+    })) {
+      throw new ConflictException('You are unavailable at this time. Remove the unavailable period or reject the request');
+    }
+    if (!fitsWorkingHours(await manager.findBy(WorkingHour, { staff_id }), start_datetime, end_datetime)) {
+      throw new ConflictException('This time is outside your working hours. Change your hours or reject the request');
+    }
+  }
 
   private async assertWithinWorkingHours(manager: EntityManager, staff_id: number, start: DateTime, end: DateTime, slotMinutes: number) {
     const local = start.setZone(zone);
