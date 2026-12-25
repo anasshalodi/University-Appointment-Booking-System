@@ -1,30 +1,60 @@
-# University-Appointment-Booking-System
-A web-based system for managing appointments between university students and academic staff
+# University Appointment Booking System
 
-## Student Login Feature
-This feature will handle student authentication.
+A web-based system for managing appointments between university students and academic staff.
 
-## Run locally
+| Part | Technology | Folder |
+|---|---|---|
+| Website | Next.js, TypeScript | `frontend` |
+| REST API | NestJS, TypeORM, JWT | `backend` |
+| Database | PostgreSQL 17 | started by `docker-compose.yml` |
 
-Use Node.js 22 and a local PostgreSQL database. In `backend`, copy
-`.env.example` to `.env` and set your database credentials and a private
-`JWT_SECRET`. Run `npm.cmd ci` and `npm.cmd run start:dev` in PowerShell.
-With Docker, `docker compose up --build` starts the backend and database instead.
+## Run everything with Docker
 
-In a second PowerShell terminal, open `frontend`, run `npm.cmd ci`, then run
-`npm.cmd run dev`. Open http://localhost:3001. The frontend forwards API
-requests to the backend on port 3000 by default.
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
 
-## Continuous integration
+- Website: http://localhost:3001
+- API documentation (Swagger): http://localhost:3001/api/v1/docs
 
-The **UABS checks** workflow runs on pull requests, pushes to `main`, and
-manual dispatch. It builds both apps, runs Jest, applies the database
-migrations to a fresh PostgreSQL service, then checks login and permissions
-through the running frontend. Coverage is available as a workflow artifact.
+Development creates three test accounts:
 
-Successful runs also produce a `uabs-local-*` artifact with both compiled apps.
-Download it from the run and follow the [local build instructions](docs/local-build.md).
+| Role | Email | Password |
+|---|---|---|
+| Administrator | `admin@uabs.local` | `Admin@12345` |
+| Academic Staff | `staff.test@example.com` | `Staff@12345` |
+| Student | `student.test@example.com` | `Student@12345` |
 
-To repeat the smoke check locally with both apps running, execute
-`node scripts/smoke-test.mjs` from the repository root. It creates a test
-student, so use a development or test database.
+These accounts are never created in production.
+
+To work on the website with live reload, stop its container first because both use port 3001:
+
+```bash
+docker compose stop frontend
+cd frontend && npm ci && npm run dev
+```
+
+## Tests and checks
+
+Run these in `backend`, after `npm ci`:
+
+| Command | What it does |
+|---|---|
+| `npm run lint` | Checks the code for common mistakes |
+| `npm test` | Unit tests. No database needed |
+| `npm run test:integration` | Real HTTP requests against PostgreSQL. Uses a separate `uabs_test` database, which it recreates each time |
+
+## CI/CD
+
+The **UABS checks** workflow (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`: lint, unit tests with coverage, integration tests, migrations, builds, a smoke test of the running app, and the whole system in Docker. A successful run also produces a `uabs-local-*` build; see the [local build instructions](docs/local-build.md).
+
+Render deploys `main` automatically once those checks pass. `render.yaml` describes the live database, API and website.
+
+To go live the first time, choose **New > Blueprint** in Render, select this repository, and enter `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters). The free database expires after 30 days.
+
+## More
+
+- [Design patterns](docs/DESIGN-PATTERNS.md)
+- [Backend](backend/README.md)
+- [Database](database/README.md)

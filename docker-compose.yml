@@ -1,42 +1,62 @@
-
 services:
   postgres:
     image: postgres:17
     container_name: uabs-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: uabs_user
-      POSTGRES_PASSWORD: uabs_dev_password
-      POSTGRES_DB: uabs_db
+      POSTGRES_USER: ${DB_USERNAME:-uabs_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copy .env.example to .env first}
+      POSTGRES_DB: ${DB_NAME:-uabs_db}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U uabs_user -d uabs_db"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 5
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    build: ./backend
     container_name: uabs-backend
     restart: unless-stopped
     environment:
       PORT: 3000
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_USERNAME: uabs_user
-      DB_PASSWORD: uabs_dev_password
-      DB_NAME: uabs_db
-      JWT_SECRET: uabs_local_dev_secret_change_me
+      DB_USERNAME: ${DB_USERNAME:-uabs_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Copy .env.example to .env first}
+      DB_NAME: ${DB_NAME:-uabs_db}
+      JWT_SECRET: ${JWT_SECRET:?Copy .env.example to .env first}
     ports:
       - "3000:3000"
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:3000
+    container_name: uabs-frontend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/login"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
 volumes:
   postgres_data:

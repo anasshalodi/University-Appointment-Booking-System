@@ -65,11 +65,13 @@ Copy `backend/.env.example` to `backend/.env` and set the values:
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_USERNAME` | `uabs_user` | Database user |
-| `DB_PASSWORD` | `uabs_dev_password` | Database password (change it outside local development) |
+| `DB_PASSWORD` | none | Database password |
+| `DATABASE_URL` | unset | Replaces the `DB_*` values on a cloud host |
 | `DB_NAME` | `uabs_db` | Database name |
 | `JWT_SECRET` | none, required | Secret used to sign tokens. The app will not start without it |
 | `JWT_EXPIRES_IN_SECONDS` | `3600` | Token lifetime |
-| `NODE_ENV` | unset | Set to `production` to turn off automatic schema changes |
+| `NODE_ENV` | unset | `production` uses migrations instead of automatic schema changes, and creates no test accounts |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | unset | The first administrator, in production only |
 
 `.env` is ignored by git. Never commit real secrets.
 
@@ -210,6 +212,19 @@ requires `Authorization: Bearer <token>`.
 | PATCH | `/appointments/:id/accept` | Academic Staff (own) | 200 | Pending → Accepted |
 | PATCH | `/appointments/:id/reject` | Academic Staff (own) | 200 | Pending → Rejected |
 
+### Notifications, permissions and settings
+
+| Method | Path | Role | Success | Description |
+| --- | --- | --- | --- | --- |
+| GET | `/notifications` | Any | 200 | Own notifications, newest first |
+| PATCH | `/notifications/:id/read` | Any | 200 | Mark one as read |
+| GET | `/admin/permissions` | Administrator | 200 | Every permission and the roles that have it |
+| PUT | `/admin/roles/:id/permissions` | Administrator | 200 | Replace a role's permissions (`{"permissionIds": [1, 2]}`) |
+| GET | `/admin/settings` | Administrator | 200 | Appointment length and booking window |
+| PUT | `/admin/settings` | Administrator | 200 | Change them |
+
+Interactive documentation for every endpoint is at `/api/v1/docs`.
+
 ## Example requests and responses
 
 Book an appointment (times without an offset are Asia/Hebron campus time):
@@ -282,8 +297,9 @@ curl "http://localhost:3000/api/v1/staff/2/availability?date=2027-01-04" \
 
 ## Appointment business rules
 
-- **Slots:** every appointment lasts exactly 30 minutes and starts on the staff
-  member's 30-minute grid, counted from the start of a working period.
+- **Slots:** every appointment lasts exactly one slot (30 minutes unless an administrator
+  changes it) and starts on the slot grid, counted from the start of a working period.
+- **Booking window:** students can book up to 7 days ahead unless an administrator changes it.
 - **Working hours:** an appointment must fit entirely inside one working period on
   its local day (`400` otherwise).
 - **Past times:** a request cannot start at or before the current time (`400`).
@@ -378,7 +394,7 @@ database with `curl` scripts. Those scripts are not part of the repository.
 
 ## Notes
 
-- Notifications and dynamic permission management are not implemented in this part.
-- The first administrator must be promoted in the database; see `PART-3.md`.
+- In development, an administrator, a staff member and a student are created automatically; see the [main README](../README.md).
+- In production, the first administrator comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, and tables are created by the migrations.
 - Parts: [PART-1.md](PART-1.md), [PART-2.md](PART-2.md), [PART-3.md](PART-3.md),
   [PART-4.md](PART-4.md), [PART-5.md](PART-5.md).
