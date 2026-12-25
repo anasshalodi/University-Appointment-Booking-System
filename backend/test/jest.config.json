@@ -1,0 +1,8 @@
+{
+  "rootDir": "..",
+  "testRegex": "test/.*\\.int-spec\\.ts$",
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "transform": { "^.+\\.ts$": ["ts-jest", { "tsconfig": "test/tsconfig.json" }] },
+  "testEnvironment": "node",
+  "testTimeout": 30000
+}
