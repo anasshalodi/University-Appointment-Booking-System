@@ -21,9 +21,10 @@ The database is configured through the root `docker-compose.yml` file.
 
 ## Starting the Database
 
-Run the following command from the project root directory:
+Run the following commands from the project root directory:
 
 ```bash
+cp .env.example .env
 docker compose up -d postgres
 ```
 
@@ -53,4 +54,4 @@ To exit PostgreSQL:
 
 ## Database Schema
 
-The database schema will be implemented using TypeORM entities and migrations based on the project's ERD.
+The tables are defined by the TypeORM entities (`*.entity.ts`) in `backend/src`. Development updates them automatically. Production uses the migrations in `backend/src/migrations`.
